@@ -1,9 +1,12 @@
 # app/main.py
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 import logging
 from app.core.config import settings
+from app.core.exceptions import http_exception_handler, general_exception_handler, validation_exception_handler
+from app.middleware.logging_middleware import log_request_time
 
 # Configuración básica de logs controlada por .env
 logging.basicConfig(level=settings.log_level)
@@ -14,7 +17,6 @@ from app.api.v1.routes_auth import router as auth_router
 from app.api.v1.routes_ai import router as ai_router
 from app.core.prompts import load_remote_prompts
 from app.db.init_db import init_db
-from app.middleware.error_handler import global_error_handler
 
 def create_app() -> FastAPI:
     app = FastAPI(title="FastAPI Service Template")
@@ -46,7 +48,12 @@ def create_app() -> FastAPI:
 
 
     # Middlewares
-    app.middleware("http")(global_error_handler)
+    app.middleware("http")(log_request_time)
+    
+    # Excepciones
+    app.add_exception_handler(HTTPException, http_exception_handler)
+    app.add_exception_handler(Exception, general_exception_handler)
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)
 
     # Routers
     app.include_router(health_router, prefix="/api/v1")

@@ -1,9 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from app.schemas.base_response import StandardResponse
+from fastapi import APIRouter, HTTPException, Request
 from app.schemas.ai import AIPromptRequest, AIAnalysisRequest, AIResponse
 from app.services.ai_service import ai_service
 from app.services.memory_service import memory_service
 from app.core.config import settings
 from app.core.prompts import load_remote_prompts
+import time
 
 router = APIRouter()
 
@@ -28,27 +30,39 @@ async def generate_ai_text(request: AIPromptRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/analyze", response_model=AIResponse, summary="Análisis Profesional (Task-based)")
-async def analyze_structured(request: AIAnalysisRequest):
+@router.post(
+    "/analyze", 
+    response_model=StandardResponse[AIResponse], 
+    summary="Playground de Análisis (Flexible)",
+    description="Endpoint versátil para probar prompts, metadatos variables y archivos adjuntos."
+)
+async def analyze_structured(request: AIAnalysisRequest, http_request: Request):
     """
-    Endpoint profesional para servicios en Java/Spring Boot o Frontend avanzado.
-    
-    - **task_id**: El tipo de análisis (credit_analysis, document_extraction, etc).
-    - **metadata**: Objeto JSON con datos del negocio.
-    - **attachments**: Lista de imágenes o PDFs en Base64.
+    Este endpoint funciona como un sandbox. 
+    Permite enviar cualquier estructura en 'metadata' para probar la respuesta de la IA.
     """
-    try:
-        response_text = ai_service.analyze_with_context(
-            task_id=request.task_id,
-            metadata=request.metadata,
-            attachments=request.attachments,
-            user_input=request.user_input,
-            session_id=request.session_id
-        )
-        return AIResponse(
+    # Llamada al servicio con la lógica robustecida
+    response_text = ai_service.analyze_with_context(
+        task_id=request.task_id,
+        metadata=request.metadata,
+        attachments=request.attachments,
+        user_input=request.user_input,
+        session_id=request.session_id
+    )
+
+    # Calcular el tiempo de ejecución
+    start_time = getattr(http_request.state, "start_time", time.time())
+    duration = time.time() - start_time
+
+    # Retornar la respuesta con el tiempo de ejecución
+    return StandardResponse[AIResponse](
+        data=AIResponse(
             response=response_text, 
             model_used=settings.bedrock_model_id,
             session_id=request.session_id
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error en el análisis: {str(e)}")
+        ),
+        meta={
+            "elapsed_time_ms": round(duration * 1000, 2),
+            "api_version": "1.0.0"
+        }
+    )
