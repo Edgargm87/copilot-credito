@@ -104,16 +104,25 @@ class AIService:
         system_prompt = config["system_prompt"]
         max_tokens_backend = config.get("max_tokens", 1000)
         
-        # Recuperación de historial desde el servicio de memoria (Redis)
+        # 1. Recuperación de historial desde el servicio de memoria (Redis)
         history = memory_service.get_history(session_id)
+        is_follow_up = len(history) > 0 # Detectamos si ya existe una conversación previa
         
-        # Formateo del mensaje del usuario combinando datos técnicos y entrada libre
-        user_text = config["user_template"].format(
-            metadata=json.dumps(metadata, indent=2),
-            user_input=user_input or "",
-            max_tokens=max_tokens_backend
-        )
+        # 2. Formateo INTELIGENTE del mensaje para ahorro de tokens (Cost Optimization)
+        # Si es un seguimiento (follow-up), no repetimos toda la metadata para ahorrar dinero en tokens.
+        # La IA ya tiene los datos técnicos en los mensajes anteriores del historial.
+        if is_follow_up and user_input:
+            user_text = f"NUEVA CONSULTA SOBRE EL CASO: {user_input}"
+        else:
+            # Si es el primer mensaje, inyectamos toda la metadata y el template de instrucciones
+            user_text = config["user_template"].format(
+                metadata=json.dumps(metadata, indent=2),
+                user_input=user_input or "",
+                max_tokens=max_tokens_backend
+            )
 
+        # 3. Preparación de contenido para AWS Bedrock (Multimodal)
+        # IMPORTANTE: Estos adjuntos (bytes) SOLO se envían a la IA, NUNCA se guardan en Redis.
         current_content = [{"text": user_text}]
         
         # Procesamiento y validación de archivos multimodales
@@ -145,7 +154,7 @@ class AIService:
                 logger.error(f"Error procesando adjunto {adj.name}: {e}")
                 raise HTTPException(status_code=400, detail=f"Archivo '{adj.name}' no válido.")
 
-        # Construcción del payload para Converse API
+        # 4. Construcción del payload para Converse API (Historial + Mensaje Actual)
         messages = []
         for h in history:
             messages.append({"role": h["role"], "content": [{"text": h["content"]}]})
@@ -153,6 +162,7 @@ class AIService:
         messages.append({"role": "user", "content": current_content})
         
         try:
+            # Llamada a AWS Bedrock utilizando Converse API
             response = self.client.converse(
                 modelId=self.model_id,
                 messages=messages,
@@ -162,7 +172,9 @@ class AIService:
             
             assistant_response = response["output"]["message"]["content"][0]["text"]
             
-            # Persistencia de la conversación en Redis (Solo texto para eficiencia)
+            # 5. Persistencia de la conversación en Redis (SOLO TEXTO para eficiencia)
+            # Guardamos el texto filtrado y la respuesta de la IA. Los binarios de los documentos 
+            # quedan fuera de la memoria para evitar costos de almacenamiento y latencia.
             if session_id:
                 memory_service.add_message(session_id, "user", user_text)
                 memory_service.add_message(session_id, "assistant", assistant_response)

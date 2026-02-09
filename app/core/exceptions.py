@@ -3,11 +3,8 @@ from fastapi import Request, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 import time
+import app.core.utils as utils
 
-def get_elapsed_time(request: Request) -> float:
-    """Calcula el tiempo transcurrido desde el inicio de la petición."""
-    start_time = getattr(request.state, "start_time", time.time())
-    return round((time.time() - start_time) * 1000, 2)
 
 async def http_exception_handler(request: Request, exc: HTTPException):
     """
@@ -25,7 +22,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
             },
             "meta": {
                 "path": request.url.path,
-                "elapsed_time_ms": get_elapsed_time(request)
+                "elapsed_time_ms": utils.get_elapsed_time(request)
             }
         }
     )
@@ -46,7 +43,7 @@ async def general_exception_handler(request: Request, exc: Exception):
             },
             "meta": {
                 "path": request.url.path,
-                "elapsed_time_ms": get_elapsed_time(request),
+                "elapsed_time_ms": utils.get_elapsed_time(request),
                 "timestamp": time.time()
             }
         }
@@ -72,7 +69,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             },
             "meta": {
                 "path": request.url.path,
-                "elapsed_time_ms": get_elapsed_time(request)
+                "elapsed_time_ms": utils.get_elapsed_time(request)
             }
         }
     )

@@ -6,6 +6,7 @@ from app.services.memory_service import memory_service
 from app.core.config import settings
 from app.core.prompts import load_remote_prompts
 import time
+import app.core.utils as utils
 
 router = APIRouter()
 
@@ -50,10 +51,6 @@ async def analyze_structured(request: AIAnalysisRequest, http_request: Request):
         session_id=request.session_id
     )
 
-    # Calcular el tiempo de ejecución
-    start_time = getattr(http_request.state, "start_time", time.time())
-    duration = time.time() - start_time
-
     # Retornar la respuesta con el tiempo de ejecución
     return StandardResponse[AIResponse](
         data=AIResponse(
@@ -62,7 +59,7 @@ async def analyze_structured(request: AIAnalysisRequest, http_request: Request):
             session_id=request.session_id
         ),
         meta={
-            "elapsed_time_ms": round(duration * 1000, 2),
+            "elapsed_time_ms": utils.get_elapsed_time(http_request),
             "api_version": "1.0.0"
         }
     )

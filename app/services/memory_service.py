@@ -29,14 +29,18 @@ class MemoryService:
                     retry_on_timeout=True,
                     health_check_interval=30
                 )
+                # Verificamos la conexión inmediatamente
+                self.redis_client.ping()
                 self.enabled = True
                 logger.info("Conexión con Redis establecida exitosamente.")
             except Exception as e:
-                logger.error(f"Error conectando a Redis: {e}")
+                logger.error(f"Fallo crítico al conectar con Redis: {e}")
+                self.enabled = False
 
     def get_history(self, session_id: str, limit: int = 10) -> List[Dict[str, str]]:
         """
         Recupera el historial de conversación de Redis.
+        Si Redis falla, devuelve una lista vacía para no interrumpir el flujo.
         """
         if not self.enabled or not session_id:
             return []
@@ -49,12 +53,13 @@ class MemoryService:
             # Los invertimos porque lrange los trae del más nuevo al más viejo
             return [json.loads(m) for m in reversed(messages)]
         except Exception as e:
-            logger.error(f"Error leyendo de Redis: {e}")
+            logger.error(f"Error al leer historial de Redis (session_id: {session_id}): {e}")
             return []
 
     def add_message(self, session_id: str, role: str, content: str):
         """
         Guarda un nuevo mensaje en el historial y resetea el TTL (tiempo de vida).
+        Si Redis falla, loguea el error pero permite continuar.
         """
         if not self.enabled or not session_id:
             return
@@ -63,21 +68,25 @@ class MemoryService:
         message = json.dumps({"role": role, "content": content})
         
         try:
-            # Guardamos a la izquierda de la lista (más nuevo primero)
+            # Operaciones en una sola transacción o bloque para asegurar el TTL
             self.redis_client.lpush(key, message)
-            # Mantenemos la lista corta (ej: últimos 15 para tener margen)
             self.redis_client.ltrim(key, 0, 14)
-            # Reiniciamos el tiempo de expiración (30 min)
             self.redis_client.expire(key, settings.redis_ttl)
         except Exception as e:
-            logger.error(f"Error escribiendo en Redis: {e}")
+            logger.error(f"Error al guardar mensaje en Redis (session_id: {session_id}): {e}")
 
     def clear_history(self, session_id: str):
         """
         Borra manualmente el historial de una sesión.
         """
-        if self.enabled and session_id:
+        if not self.enabled or not session_id:
+            return
+
+        try:
             self.redis_client.delete(f"chat:{session_id}")
+            logger.info(f"Historial de sesión {session_id} eliminado.")
+        except Exception as e:
+            logger.error(f"Error al eliminar historial en Redis (session_id: {session_id}): {e}")
 
 # Instancia singleton
 memory_service = MemoryService()
