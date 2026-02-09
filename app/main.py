@@ -2,19 +2,29 @@
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+import logging
+from app.core.config import settings
+
+# Configuración básica de logs controlada por .env
+logging.basicConfig(level=settings.log_level)
+logger = logging.getLogger(__name__)
 
 from app.api.v1.routes_health import router as health_router
 from app.api.v1.routes_auth import router as auth_router
+from app.api.v1.routes_ai import router as ai_router
+from app.core.prompts import load_remote_prompts
 from app.db.init_db import init_db
 from app.middleware.error_handler import global_error_handler
-
-from app.api.v1 import __init__ as api_v1  # solo para que no quede "muerto" el paquete
 
 def create_app() -> FastAPI:
     app = FastAPI(title="FastAPI Service Template")
 
-    # Inicializar BD (crea tablas si no existen)
-    init_db()
+    @app.on_event("startup")
+    async def startup_event():
+        # Cargar prompts desde GitHub al arrancar
+        await load_remote_prompts()
+        # Inicializar BD
+        init_db()
 
     # Implementar CORS
     if settings.cors_allow_origins == "*":
@@ -41,9 +51,9 @@ def create_app() -> FastAPI:
     # Routers
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(ai_router, prefix="/api/v1")
 
     return app
 
 
 app = create_app()
-
